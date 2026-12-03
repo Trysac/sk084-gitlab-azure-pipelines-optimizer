@@ -9,4 +9,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Add the `cioptim scan` CLI with rules SK084-R01 to SK084-R06 for GitLab CI and Azure Pipelines, JSON and Markdown reports, plus the lite and PRO agent skills.
 - Initial project structure from the factory utility template.

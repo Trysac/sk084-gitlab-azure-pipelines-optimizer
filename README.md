@@ -1,48 +1,56 @@
 # gitlab-azure-pipelines-optimizer
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/Trysac/sk084-gitlab-azure-pipelines-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/sk084-gitlab-azure-pipelines-optimizer/actions/workflows/ci.yml)
-
-Optimize GitLab CI and Azure Pipelines YAML: add caching, parallel jobs, rules/path filters, interruptible runs and shallow clones. Static review of pipeline files, offline
-
-## Problem
-
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
+Teams running GitLab CI or Azure Pipelines often spend CI minutes reinstalling dependencies on every run, running independent jobs in series, and starting every pipeline on every change. `cioptim` statically reviews pipeline YAML files and reports these patterns with a qualitative saving estimate. It is a deterministic Kotlin library and CLI. It never runs a pipeline, never uses the network and never reads environment variables.
 
 ## Install
 
-Maven coordinates `io.github.trysac:gitlab-azure-pipelines-optimizer`. Until it is published to Maven Central, build
-it from a release tag through JitPack (`https://jitpack.io`), then
-declare in `build.gradle.kts`:
+Requires JDK 21 and the Kotlin standard library. Build the classes with `java scripts/Gradle.java build`. The build produces no installable distribution, so run the entry point with a classpath:
 
-```kotlin
-dependencies {
-    implementation("io.github.trysac:gitlab-azure-pipelines-optimizer:0.1.0")
-}
+```
+alias cioptim='java -cp build/classes/kotlin/main:<kotlin-stdlib.jar> io.github.trysac.gitlab_azure_pipelines_optimizer.MainKt'
 ```
 
-Requires Java 21 or newer. No dependencies outside the Kotlin standard library.
+The lite agent skill in `skill/gitlab-azure-pipelines-optimizer/` runs its POSIX sh and awk scripts without building the CLI. It covers rules SK084-R01 and SK084-R03 only.
 
 ## Usage
 
-```kotlin
-import io.github.trysac.gitlab_azure_pipelines_optimizer.Text
-
-// normalize trims surrounding whitespace and lower-cases the text.
-val name = Text.normalize("  Hello World ") // "hello world"
-
-// Blank input is rejected explicitly instead of returning an empty string.
-Text.normalize("   ") // throws BlankInputException ("input is blank")
+```
+cioptim scan DIR [--format json|md]
 ```
 
-## Documentation
+Library use from Kotlin:
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+```kotlin
+import io.github.trysac.gitlab_azure_pipelines_optimizer.Report
+import io.github.trysac.gitlab_azure_pipelines_optimizer.Scanner
+import java.nio.file.Path
 
-## License
+fun main() {
+    val findings = Scanner.scan(Path.of("."))
+    print(Report.markdown(findings))
+}
+```
 
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+The JSON report has a `count` and a `findings` array; each finding has `file`, `line`, `rule`, `severity` (always `warning`) and `message`. The Markdown report is a table with the same fields. Rules: SK084-R01 dependency install without cache; SK084-R02 independent jobs in series; SK084-R03 no rules or path filters; SK084-R04 no interruptible or auto-cancel setting; SK084-R05 full clone where a shallow one is enough; SK084-R06 image without a pinned version.
+
+## Public API
+
+- `Scanner.scan(dir: Path): List<Finding>` finds `.gitlab-ci.yml` and `azure-pipelines*.yml`/`.yaml` files below `dir` and returns findings sorted by file, line and rule.
+- `Report.json(findings)` and `Report.markdown(findings)` render findings.
+- `Cli.run(args, out, err): Int` implements the command line and returns the exit code.
+- `Text.normalize(input): String` trims and lower-cases text; it throws `BlankInputException` (message `input is blank`) for blank input.
+- `RuleIds` holds the rule ids `R01` to `R06` and `ALL`.
+- Errors: `ScanException` with codes `not_a_directory`, `too_many_files`, `file_too_large` and `io_error`; `UsageException` with code `usage`. Both extend `OptimizerException`, which exposes `code`.
+- Limits: 1 MiB per file, 1000 pipeline files per scan, directory depth 20. The `.git` and `node_modules` directories are skipped. Analysis is line-based, not a full YAML parse.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | no findings |
+| 1 | findings |
+| 2 | usage error, invalid path or scan error |
+
+## Security
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and limits.
